@@ -685,7 +685,8 @@ async def _settle_single_or_multi(room: Room) -> None:
         file=sys.stderr,
     )
     next_dealer = s.next_hand_dealer_seat()
-    auto_advance = 10.0 if room.is_bot_seat(next_dealer) else None
+    delay = 5.0 if hr.is_draw else 10.0
+    auto_advance = delay if room.is_bot_seat(next_dealer) else None
     await sio.emit(ServerEvent.HAND_SETTLEMENT.value, {
         "winners": [
             {

@@ -79,9 +79,7 @@ function Actions({ state }) {
     ? (state.you.added_gang_tiles || [])
     : [];
 
-  const chiCombos = picker === 'chi'
-    ? (pcw?.chi_combos || [])
-    : [];
+  const chiCombos = pcw?.chi_combos || [];
 
   const onPickTile = (tile_id) => {
     if (picker === 'concealed') declareConcealedGang(tile_id);
@@ -105,6 +103,7 @@ function Actions({ state }) {
 
     const handleClaimWindowClick = (opt) => {
       if (opt === 'chi') {
+        if (chiCombos.length === 1) return onPickChiCombo(chiCombos[0]);
         // Chi is only ever offered to the next player, who is a no-timer seat,
         // so there's no auto-pass to suspend — just open the combo picker.
         if (!youNoTimer && !youWaiting) claimWait(true);

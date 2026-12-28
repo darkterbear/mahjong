@@ -58,11 +58,12 @@ async def test_exhausted_wall_emits_draw_and_advances(monkeypatch, bot_dealer):
     assert data["is_draw"] and data["winners"] == []
     assert data["payments"] == [0] * 4
     assert data["next_dealer_seat"] == 0
+    assert data["auto_advance_seconds"] == (5.0 if bot_dealer else None)
     assert len(session.hand_history) == 1
     assert session.dealer_streak == 1
     if bot_dealer:
         await tasks[0]
-        sleep.assert_awaited_once_with(10.0)
+        sleep.assert_awaited_once_with(5.0)
     else:
         player = SimpleNamespace(player_id=session.seats[0])
         monkeypatch.setattr(sockets, "_ctx", lambda sid: (room, player))
