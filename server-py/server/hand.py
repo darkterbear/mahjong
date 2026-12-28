@@ -9,7 +9,7 @@ from typing import Optional
 from subterfuge.engine.game import Game, GameConfig
 from subterfuge.engine.rulesets.dan_full import DAN_FULL_RULESET
 from subterfuge.tiles import is_flower
-from subterfuge.types import Wind, TurnPhase
+from subterfuge.types import Wind, TurnPhase, GameResult
 
 from server.dice import roll_dice, rotate_wall_for_break, compute_break_position
 from server.protocol import DiceResult, HandPhase, AvailableAction
@@ -91,6 +91,15 @@ class Hand:
         entry = {"seat": seat, "kind": kind}
         entry.update(extra)
         self.event_log.append(entry)
+
+    def _end_hand_as_draw(self) -> None:
+        """Record wall exhaustion before the socket layer emits settlement."""
+        self.must_draw_back = False
+        self.phase = HandPhase.SETTLEMENT
+        self.game.phase = TurnPhase.GAME_OVER
+        # winner == -1 is how build_hand_result_from_game flags is_draw.
+        if self.game.result is None:
+            self.game.result = GameResult(winner=-1)
 
     def roll_dice(self) -> DiceResult:
         if self.phase != HandPhase.PRE_DICE:
@@ -176,8 +185,7 @@ class Hand:
             self._log_event(seat, "declare_flower", tile=flower)
             replacement = self.game.wall.draw_replacement()
             if replacement is None:
-                self.phase = HandPhase.SETTLEMENT
-                self.game.phase = TurnPhase.GAME_OVER
+                self._end_hand_as_draw()
                 steps.append({"flower": flower, "replacement": None,
                               "replacement_is_flower": False, "wall_exhausted": True})
                 # Keep the rest of this_round un-resolved; restore them to pending.
@@ -233,9 +241,7 @@ class Hand:
         seat = self.game.current_player
         tile = self.game.wall.draw_replacement()
         if tile is None:
-            self.phase = HandPhase.SETTLEMENT
-            self.game.phase = TurnPhase.GAME_OVER
-            self.must_draw_back = False
+            self._end_hand_as_draw()
             return
         # Chain flower resolution: if we drew a flower, declare it and draw again.
         while is_flower(tile):
@@ -243,9 +249,7 @@ class Hand:
             self._log_event(seat, "declare_flower", tile=tile)
             tile = self.game.wall.draw_replacement()
             if tile is None:
-                self.phase = HandPhase.SETTLEMENT
-                self.game.phase = TurnPhase.GAME_OVER
-                self.must_draw_back = False
+                self._end_hand_as_draw()
                 return
         self.game.players[seat].add_tile(tile)
         self._log_event(seat, "draw_back", tile=tile)
@@ -267,8 +271,7 @@ class Hand:
         tile = self.game.wall.draw()
         if tile is None:
             # Wall exhausted on the front → hand ends as draw.
-            self.phase = HandPhase.SETTLEMENT
-            self.game.phase = TurnPhase.GAME_OVER
+            self._end_hand_as_draw()
             return None
         # Chain any flower draws: each flower → declare, replacement from back.
         drew_any_flower = False
@@ -278,8 +281,7 @@ class Hand:
             self._log_event(seat, "declare_flower", tile=tile)
             tile = self.game.wall.draw_replacement()
             if tile is None:
-                self.phase = HandPhase.SETTLEMENT
-                self.game.phase = TurnPhase.GAME_OVER
+                self._end_hand_as_draw()
                 return None
         self.game.players[seat].add_tile(tile)
         self.game.phase = TurnPhase.DISCARD

@@ -245,9 +245,9 @@ export function GamePage() {
       {hidden && <FeelTile key={log.length} tile={drawn} reveal={() => setRevealed(log.length)} />}
       <ActionBar state={visible}>
         {state.phase === 'PLAYING' && <>
-          <label><input type="checkbox" checked={feel} disabled={autoHu}
+          <label><input type="checkbox" role="switch" checked={feel} disabled={autoHu}
             onChange={e => setFeel(e.target.checked)} /> Feel</label>
-          {ready && <label><input type="checkbox" checked={auto}
+          {ready && <label><input type="checkbox" role="switch" checked={auto}
             onChange={e => setAuto(e.target.checked)} /> Auto-Hu</label>}
         </>}
       </ActionBar>

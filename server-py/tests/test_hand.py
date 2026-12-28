@@ -104,6 +104,58 @@ def test_draw_front_advances_to_discard() -> None:
 
 
 
+def test_wall_exhaustion_via_draw_front_sets_draw_result() -> None:
+    """When the front draw hits the dead wall, the hand must end as a draw with
+    game.result set so the server's settlement path actually fires."""
+    h = _fast_forward_to_playing()
+    wall = h.game.wall
+    # Move the front pointer up so only the dead wall remains drawable.
+    wall._front = wall._back - wall.dead_wall_tiles + 1
+    assert wall.drawable == 0
+    h.game.phase = TurnPhase.DRAW
+    result = h.draw_front()
+    assert result is None
+    assert h.phase == HandPhase.SETTLEMENT
+    assert h.game.phase == TurnPhase.GAME_OVER
+    # The settlement path keys off game.result; without it, no draw is emitted.
+    assert h.game.result is not None
+    assert h.game.result.winner == -1
+
+
+def test_wall_exhaustion_via_draw_back_sets_draw_result() -> None:
+    """A replacement (back-of-wall) draw that hits the dead wall must also end
+    the hand as a draw with game.result set."""
+    h = _fast_forward_to_playing()
+    wall = h.game.wall
+    wall._front = wall._back - wall.dead_wall_tiles + 1
+    assert wall.drawable == 0
+    h.must_draw_back = True
+    h.game.phase = TurnPhase.DRAW
+    h.draw_back()
+    assert h.phase == HandPhase.SETTLEMENT
+    assert h.game.phase == TurnPhase.GAME_OVER
+    assert h.game.result is not None
+    assert h.game.result.winner == -1
+
+
+@pytest.mark.parametrize("replacement", [False, True])
+def test_final_flower_with_no_replacement_settles_draw(replacement):
+    hand = _fast_forward_to_playing()
+    wall = hand.game.wall
+    wall._front = wall._back - wall.dead_wall_tiles
+    assert wall.drawable == 1
+    wall.tiles[wall._back if replacement else wall._front] = FLOWER_START
+    hand.game.phase = TurnPhase.DRAW
+    hand.must_draw_back = replacement
+    if replacement:
+        hand.draw_back()
+    else:
+        hand.draw_front()
+    assert hand.phase == HandPhase.SETTLEMENT
+    assert hand.game.result.winner == -1
+    assert not hand.must_draw_back
+
+
 def test_apply_peng_claim_moves_turn_to_claimer() -> None:
     h = _fast_forward_to_playing()
     # Set up: seat 0 will discard a tile, seat 2 has 2 of those tiles in hand.

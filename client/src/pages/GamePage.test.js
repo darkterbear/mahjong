@@ -12,8 +12,8 @@ jest.mock('./game/PerimeterWall', () => ({ PerimeterWall: () => null }));
 
 test('Feel hides the draw until release and Auto-Hu takes priority for both types of win', () => {
   window.AudioContext = class {};
-  window.fetch = () => Promise.reject();
-  jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ fillRect: jest.fn() });
+  jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({});
+  window.fetch = () => new Promise(() => {});
   const root = document.createElement('div');
   act(() => { ReactDOM.render(<GamePage />, root); });
   const update = socket.on.mock.calls.find(([name]) => name === 'state_update')[1];

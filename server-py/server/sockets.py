@@ -674,9 +674,9 @@ async def _settle_single_or_multi(room: Room) -> None:
     s = room.session
     hand = s.current_hand
     gr = hand.game.result
-    hr = build_hand_result_from_game(gr) if gr else None
-    if hr is None:
-        return
+    if gr is None:
+        raise RuntimeError("Cannot settle a hand without a game result")
+    hr = build_hand_result_from_game(gr)
     s.record_settlement(hr)
     print(
         f"[settle] winner={hr.winner_seat} winning_tile={hr.winning_tile} "

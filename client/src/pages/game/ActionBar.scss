@@ -6,8 +6,11 @@
   display: flex;
   gap: 8px;
   z-index: 6;
+  align-items: center;
 
   button {
+    margin: 0;
+    height: 36px;
     background: #527aff;
     color: white;
     border: 0;
@@ -95,17 +98,49 @@
 }
 
 .action-bar label {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   white-space: nowrap;
-  color: white;
-  background: #142c32e6;
+  height: 36px;
+  box-sizing: border-box;
+  color: #eee;
+  background: rgba(0, 0, 0, .46);
   border-radius: 6px;
-  padding: 8px;
+  padding: 8px 12px;
   cursor: pointer;
   font-size: 14px;
-  input { accent-color: #527aff; }
+  user-select: none;
+  &:hover { background: rgba(0, 0, 0, .58); }
+  &:has(:disabled) { opacity: .56; cursor: default; }
+
+  input {
+    appearance: none;
+    padding: 0;
+    border: 0;
+    flex: none;
+    margin: 0;
+    width: 30px;
+    height: 17px;
+    border-radius: 12px;
+    background: #687571;
+    cursor: inherit;
+    transition: background .16s;
+    &::before {
+      content: '';
+      display: block;
+      margin: 2px;
+      width: 13px;
+      height: 13px;
+      background: white;
+      border-radius: 50%;
+      box-shadow: 0 1px 3px #0004;
+      transition: transform .16s;
+    }
+    &:checked { background: #527aff; }
+    &:checked::before { transform: translateX(13px); }
+    &:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+  }
 }
 
 .tile.blocked { opacity: .5; pointer-events: none; }
@@ -114,31 +149,29 @@
   position: absolute;
   z-index: 7;
   left: 50%;
-  top: 46%;
-  transform: translate(-50%, -50%);
-  padding: 14px;
-  border-radius: 14px;
-  color: white;
-  background: #142c32fa;
-  font-size: 14px;
-  text-align: center;
-  white-space: nowrap;
+  bottom: max(12rem, 30%);
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  gap: 16px;
   user-select: none;
-
-  img, canvas {
-    display: block;
-    width: min(180px, 32vh);
-    height: min(240px, 42.67vh);
-    border-radius: 10px;
-    margin: 0 auto 12px;
+  span {
+    padding: 6px 12px;
+    border-radius: 6px;
+    color: #eee;
+    background: rgba(0, 0, 0, .68);
+    font-size: 13px;
+    white-space: nowrap;
   }
-  img { filter: blur(4px); clip-path: inset(0 round 10px); }
   canvas {
-    position: absolute;
-    top: 14px;
-    left: 0;
-    right: 0;
+    display: block;
+    width: min(212px, 32vh, 60vw);
+    height: auto;
+    border-radius: 12% / 9.4%;
+    background: radial-gradient(ellipse at top, #294762, #102439);
+    box-shadow: inset 0 0 0 2px #ffffff45, 0 4px 0 #0c1a28, 0 12px 28px #0006;
     cursor: crosshair;
     touch-action: none;
+    &:focus-visible { outline: 2px solid white; outline-offset: 4px; }
   }
 }
