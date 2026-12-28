@@ -1,21 +1,21 @@
-import { tileImageUrl, hiddenTileUrl } from '../../sharedTiles';
+import { useRef, useState } from 'react';
+import { tileImageUrl, hiddenTileUrl, tileLabel } from '../../sharedTiles';
 import { discard } from '../../api';
 import './PlayerSection.scss';
 
-function tileImg(tileId, key, onClick, extraClass = '') {
+function tileImg(tileId, key, extraClass = '') {
   return (
     <img
       key={key}
       className={`tile ${extraClass}`}
       src={tileImageUrl(tileId)}
-      onClick={onClick}
       alt=""
     />
   );
 }
 
 export function PlayerSection({ state, viewer, other }) {
-  if (viewer === 'self') return <SelfSection state={state} />;
+  if (viewer === 'self') return <SelfSection key={state.available_actions.includes('discard') ? 'turn' : 'waiting'} state={state} />;
   return <OtherSection state={state} other={other} />;
 }
 
@@ -24,22 +24,54 @@ function SelfSection({ state }) {
   const canDiscard = state.available_actions.includes('discard');
   const isYourTurn = state.current_turn_seat === state.you.seat;
 
-  const onTileClick = (tileId) => {
-    if (canDiscard) {
-      discard(tileId);
-    }
-  };
+  const zone = useRef(null);
+  const [drag, setDrag] = useState(null);
 
-  // Render the full hand inline — no special positioning for the just-drawn tile.
+  function start(e, index) {
+    if (!e.isPrimary || e.button !== 0 || drag) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDrag({ index, id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 });
+  }
+
+  function overZone(e) {
+    const r = zone.current.getBoundingClientRect();
+    return e.clientX >= r.left && e.clientX < r.right &&
+      e.clientY >= r.top && e.clientY < r.bottom;
+  }
+
+  function move(e) {
+    if (drag?.id !== e.pointerId) return;
+    setDrag({ ...drag, dx: e.clientX - drag.x, dy: e.clientY - drag.y, active: overZone(e) });
+  }
+
+  function finish(e) {
+    if (drag?.id !== e.pointerId) return;
+    setDrag(null);
+    if (e.type === 'pointerup' && canDiscard && e.clientY < drag.y && overZone(e)) {
+      discard(hand[drag.index]);
+    }
+  }
+
   return (
-    <div className="player-section self">
+    <div className={`player-section self ${drag ? 'dragging' : ''}`}>
+      {drag && <div ref={zone} className={`drop-zone discard hand-discard ${drag.active ? 'active' : ''}`}>
+        <span aria-hidden="true">↑</span> Discard
+      </div>}
       <div className={`meta-row ${isYourTurn ? 'active-turn' : ''}`}>
         <span className="username">{state.you.username || 'You'}</span>
       </div>
       <div className="hand-row">
-        {hand.map((t, i) => t === state.you.forbidden_discard
-          ? tileImg(t, `h${i}`, undefined, 'blocked')
-          : tileImg(t, `h${i}`, () => onTileClick(t)))}
+        {hand.map((t, i) => {
+          const blocked = t === state.you.forbidden_discard;
+          if (!canDiscard || blocked) return tileImg(t, `h${i}`, blocked ? 'blocked' : '');
+          const held = drag?.index === i;
+          return <img key={`h${i}`} className={`tile playable ${held ? 'held' : ''}`}
+            src={tileImageUrl(t)} alt={tileLabel(t)} draggable={false}
+            title="Drag up to discard"
+            style={held ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` } : undefined}
+            onPointerDown={e => start(e, i)} onPointerMove={move}
+            onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish} />;
+        })}
         {flowers.length > 0 && (
           <span className="flower-row">
             {flowers.map((f, i) => tileImg(f, `fl${i}`))}
