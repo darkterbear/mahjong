@@ -33,7 +33,11 @@ const LABELS = {
   pass: 'Pass',
 };
 
-export function ActionBar({ state }) {
+export function ActionBar({ state, children }) {
+  return <div className="action-bar">{children}<Actions state={state} /></div>;
+}
+
+function Actions({ state }) {
   const [picker, setPicker] = useState(null); // 'concealed' | 'added' | 'chi' | null
   const actions = state.available_actions || [];
   // Draws are auto-handled server-side (front draw + kong replacement), so
@@ -94,7 +98,7 @@ export function ActionBar({ state }) {
   if (inClaimWindow && !picker) {
     if (youDecided) {
       // Quietly show nothing while we wait for the window to fully resolve.
-      return <div className="action-bar"></div>;
+      return null;
     }
 
     const yourOptions = pcw?.your_options || [];
@@ -111,7 +115,7 @@ export function ActionBar({ state }) {
     };
 
     return (
-      <div className="action-bar">
+      <>
         {yourOptions.map((opt) => (
           <TimedButton
             key={`${opt}-${cwKey}`}
@@ -139,7 +143,7 @@ export function ActionBar({ state }) {
             {youWaiting ? 'Stop waiting' : 'Wait'}
           </TimedButton>
         )}
-      </div>
+      </>
     );
   }
 
@@ -149,7 +153,7 @@ export function ActionBar({ state }) {
     // is a no-timer seat, so they can still peng/hu/etc. or explicitly Pass).
     const onCancelChi = () => setPicker(null);
     return (
-      <div className="action-bar">
+      <>
         <div className="kong-picker">
           <span className="picker-label">Pick the two tiles to chi with:</span>
           {chiCombos.length === 0 ? (
@@ -169,13 +173,13 @@ export function ActionBar({ state }) {
           )}
           <button className="cancel" onClick={onCancelChi}>Cancel</button>
         </div>
-      </div>
+      </>
     );
   }
 
   // Normal turn UI (no claim window for this viewer).
   return (
-    <div className="action-bar">
+    <>
       {!picker && (
         <>
           {buttons.map((a) => (
@@ -227,6 +231,6 @@ export function ActionBar({ state }) {
           <button className="cancel" onClick={() => setPicker(null)}>Cancel</button>
         </div>
       )}
-    </div>
+    </>
   );
 }

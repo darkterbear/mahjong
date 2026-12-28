@@ -73,6 +73,8 @@ def build_state_update(
         "melds": [_meld_dict(m) for m in you_player.melds],
         "flowers": list(you_player.flowers),
         "discards": list(you_player.discards),
+        "ready": _ready(hand, viewer_seat),
+        "forbidden_discard": you_player.forbidden_discard,
         "drawn_tile": you_player._just_drew,
         "score": cumulative_scores[viewer_seat],
         "concealed_gang_tiles": list(you_player.can_gang_self()),
@@ -135,6 +137,26 @@ def build_state_update(
         "active_discard": active_discard,
         "event_log": _redact_event_log(hand.event_log, viewer_seat),
     }
+
+
+def _ready(hand: Hand, seat: int) -> bool:
+    """Check the waiting hand before the current draw, including blocked waits."""
+    from subterfuge.engine.hand_eval import is_winning_hand
+    if hand.phase != HandPhase.PLAYING:
+        return False
+    player = hand.game.players[seat]
+    counts = player.hand.copy()
+    if player.hand_count % 3 == 2 and player._just_drew is not None:
+        counts[player._just_drew] -= 1
+    if counts.sum() % 3 != 1:
+        return False
+    for tile in range(34):
+        if counts[tile] < 4:
+            counts[tile] += 1
+            if is_winning_hand(counts, len(player.melds)):
+                return True
+            counts[tile] -= 1
+    return False
 
 
 def _hand_as_list(hand_counts) -> list[int]:
@@ -261,7 +283,7 @@ def _pending_claim_window(hand: Hand, viewer_seat: int, seats: list[str] | None 
 
     # If the viewer has nothing to do (no eligible claims), hide the claim
     # window from them entirely — they don't get prompted, the server
-    # auto-passes them at the 2s mark.
+    # auto-passes them immediately.
     if not your_options and viewer_seat in cw.pending_seats:
         return None
 

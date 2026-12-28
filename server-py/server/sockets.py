@@ -8,7 +8,7 @@ import traceback
 from typing import Optional
 
 from server.app import sio
-from server.protocol import ClientEvent, ServerEvent, HandPhase
+from server.protocol import ClientEvent, ServerEvent, HandPhase, AvailableAction
 from server.room import Room
 from server.serialize import build_state_update, _active_seat
 from server.session import build_hand_result_from_game
@@ -171,7 +171,13 @@ async def on_discard(sid: str, data: dict) -> None:
     if not hand: return
     seat = room.session.seats.index(player.player_id)
     if seat != hand.game.current_player: return
-    hand.apply_discard(data["tile_id"])
+    tile = data.get("tile_id")
+    p = hand.game.players[seat]
+    if (AvailableAction.DISCARD not in hand.available_actions(seat)
+            or type(tile) is not int or not 0 <= tile < 34
+            or not p.hand[tile] or tile == p.forbidden_discard):
+        return
+    hand.apply_discard(tile)
     hand.open_claim_window(discarder=seat, tile=data["tile_id"], is_robbing_kong=False)
     await _broadcast_state(room)
     await _start_claim_window_drivers(room)
@@ -215,6 +221,9 @@ async def on_self_hu(sid: str, data: dict) -> None:
     if not room or not room.session: return
     hand = room.session.current_hand
     if not hand: return
+    seat = room.session.seats.index(player.player_id)
+    if hand.claim_window or AvailableAction.HU not in hand.available_actions(seat):
+        return
     hand.declare_self_hu()
     await _settle_single_or_multi(room)
 
@@ -248,6 +257,8 @@ async def on_claim_decision(sid: str, data: dict) -> None:
     if hand.claim_window is None or seat not in hand.claim_window.pending_seats:
         return
     action = data.get("action", "pass")
+    if action != "pass" and action not in [a.value for a in hand.available_actions(seat)]:
+        return
     if action == "pass":
         decision = {"action": "pass"}
     elif action in ("peng", "gang_open", "hu"):
@@ -267,7 +278,9 @@ async def on_claim_decision(sid: str, data: dict) -> None:
                 file=sys.stderr,
             )
             return
-        decision = {"action": "chi", "tiles": list(tiles)}
+        if sorted(tiles) not in hand.game.players[seat].can_chi(hand.claim_window.tile):
+            return
+        decision = {"action": "chi", "tiles": sorted(tiles)}
     else:
         return
     hand.record_claim_decision(seat, decision)
@@ -309,13 +322,14 @@ async def _start_claim_window_drivers(room: Room) -> None:
     # No-timer seats get unbounded time and an explicit Pass instead of a
     # countdown: any seat that can Hu, plus the next player (discarder+1) when
     # they can chi/pong/gang — they're next to act anyway, so there's no rush.
-    from server.protocol import AvailableAction
-    from server.hand import CLAIM_WINDOW_SECONDS
     next_seat = (cw.discarder + 1) % 4
     for seat in list(cw.pending_seats):
         if room.is_bot_seat(seat):
             continue
         actions = hand.available_actions(seat)
+        if not actions:
+            hand.record_claim_decision(seat, {"action": "pass"})
+            continue
         can_hu = AvailableAction.HU in actions
         is_next_claimer = seat == next_seat and any(
             a in actions
@@ -331,9 +345,9 @@ async def _start_claim_window_drivers(room: Room) -> None:
     for seat in list(cw.pending_seats):
         if seat in cw.auto_waiters:
             continue
-        asyncio.create_task(_auto_pass_after(room, hand, seat, CLAIM_WINDOW_SECONDS))
+        asyncio.create_task(_auto_pass_after(room, hand, cw, seat, hand.claim_window_remaining_seconds()))
     # Schedule resolution timer.
-    asyncio.create_task(_resolve_claim_window_when_ready(room, hand))
+    asyncio.create_task(_resolve_claim_window_when_ready(room, hand, cw))
     # Push updated state with bots' decisions already applied.
     await _broadcast_state(room)
 
@@ -375,7 +389,7 @@ def _bot_claim_decision(hand, seat: int) -> dict:
     return {"action": "pass"}
 
 
-async def _auto_pass_after(room: Room, hand, seat: int, delay: float) -> None:
+async def _auto_pass_after(room: Room, hand, cw, seat: int, delay: float) -> None:
     """Auto-pass *seat* once the grace window has elapsed AND they're not waiting.
 
     Waits `delay` seconds first, then polls while the player is in waiters so
@@ -387,7 +401,7 @@ async def _auto_pass_after(room: Room, hand, seat: int, delay: float) -> None:
         while True:
             if room.session is None or room.session.current_hand is not hand:
                 return
-            if hand.claim_window is None or seat not in hand.claim_window.pending_seats:
+            if hand.claim_window is not cw or seat not in cw.pending_seats:
                 return
             if seat not in hand.claim_window.waiters:
                 hand.record_claim_decision(seat, {"action": "pass"})
@@ -399,7 +413,7 @@ async def _auto_pass_after(room: Room, hand, seat: int, delay: float) -> None:
         traceback.print_exc(file=sys.stderr)
 
 
-async def _resolve_claim_window_when_ready(room: Room, hand) -> None:
+async def _resolve_claim_window_when_ready(room: Room, hand, cw) -> None:
     """Poll until the claim window is resolvable, then resolve it.
 
     Force-passes any NON-waiter seats that have been stuck in pending
@@ -415,8 +429,7 @@ async def _resolve_claim_window_when_ready(room: Room, hand) -> None:
         while True:
             if room.session is None or room.session.current_hand is not hand:
                 return
-            cw = hand.claim_window
-            if cw is None:
+            if hand.claim_window is not cw:
                 return
             if hand.claim_window_resolvable():
                 await _resolve_claim_window(room)
@@ -739,7 +752,7 @@ async def _settle_flower_special_win(room: Room, hand, special: tuple[int, int |
 
 
 async def _maybe_schedule_bot_turn(room: Room) -> None:
-    """If the next-to-act seat is a bot, schedule a bot action after a 2s delay."""
+    """If the next-to-act seat is a bot, schedule its next action."""
     if not room.session or not room.session.current_hand:
         return
     hand = room.session.current_hand
@@ -779,8 +792,6 @@ async def _maybe_schedule_bot_turn(room: Room) -> None:
     if hand.phase != HandPhase.PLAYING:
         return
 
-    # Bot's normal turn (draw + discard). No pre-delay — the 2s claim window
-    # that gates each discard already gives humans time to interrupt.
     # A tiny 0.3s pace makes successive bot turns feel less jarring without
     # adding meaningful wait.
     token = (hand, active, len(hand.event_log))
@@ -894,8 +905,8 @@ async def _execute_bot_action(room: Room, seat: int) -> None:
         elif atype == ActionType.DISCARD:
             p = hand.game.players[seat]
             target = action.tile
-            if target < 0 or target >= 34 or int(p.hand[target]) <= 0:
-                fallback = next((t for t in range(34) if int(p.hand[t]) > 0), None)
+            if target < 0 or target >= 34 or int(p.hand[target]) <= 0 or target == p.forbidden_discard:
+                fallback = next((t for t in range(34) if int(p.hand[t]) > 0 and t != p.forbidden_discard), None)
                 if fallback is None:
                     print(f"[bot] seat={seat} no legal discard tiles; aborting bot turn", file=sys.stderr)
                     return
@@ -931,7 +942,7 @@ async def _execute_bot_action(room: Room, seat: int) -> None:
         print(f"[bot] seat={seat} error executing action {atype}: {e}", file=sys.stderr)
         traceback.print_exc(file=sys.stderr)
         p = hand.game.players[seat]
-        in_hand = [t for t in range(34) if int(p.hand[t]) > 0]
+        in_hand = [t for t in range(34) if int(p.hand[t]) > 0 and t != p.forbidden_discard]
         print(
             f"[bot] seat={seat} hand_tiles={in_hand} melds={len(p.melds)} "
             f"pending_flowers={hand.pending_flowers[seat]}",
@@ -962,7 +973,7 @@ async def _bot_safe_fallback_discard(room: Room, seat: int) -> None:
     if hand.game.phase != TurnPhase.DISCARD or hand.game.current_player != seat:
         return
     player = hand.game.players[seat]
-    target = next((t for t in range(34) if int(player.hand[t]) > 0), None)
+    target = next((t for t in range(34) if int(player.hand[t]) > 0 and t != player.forbidden_discard), None)
     if target is None:
         print(f"[bot] seat={seat} fallback: no tile to discard", file=sys.stderr)
         return

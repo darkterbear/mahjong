@@ -19,7 +19,8 @@ DEAL_BATCH = 4
 
 # Grace period for timed claim seats (far-seat pong/gang). No-timer seats
 # (next player's claims and any Hu) are unbounded; see ClaimWindow.auto_waiters.
-CLAIM_WINDOW_SECONDS = 3.0
+CLAIM_WINDOW_SECONDS = 5.0
+MIN_DISCARD_SECONDS = 0.4
 
 
 @dataclass
@@ -424,6 +425,8 @@ class Hand:
         """Check if `seat` could win by adding `tile_id` to their hand."""
         from subterfuge.engine.hand_eval import is_winning_hand
         p = self.game.players[seat]
+        if tile_id in p.passed_tiles:
+            return False
         test_hand = p.hand.copy()
         test_hand[tile_id] += 1
         return is_winning_hand(test_hand, len(p.melds))
@@ -447,6 +450,8 @@ class Hand:
         cw = self.claim_window
         if cw is None or seat not in cw.pending_seats:
             return
+        if decision["action"] == "pass":
+            self.game.record_pass(seat)
         cw.decisions[seat] = decision
         cw.pending_seats.discard(seat)
         cw.waiters.discard(seat)
@@ -468,7 +473,7 @@ class Hand:
         return (
             len(cw.pending_seats) == 0
             and len(cw.waiters) == 0
-            and (time.monotonic() - cw.started_at) >= CLAIM_WINDOW_SECONDS
+            and (time.monotonic() - cw.started_at) >= MIN_DISCARD_SECONDS
         )
 
     def claim_window_remaining_seconds(self) -> float:
@@ -578,8 +583,7 @@ class Hand:
                     result.append(AvailableAction.DECLARE_CONCEALED_GANG)
                 if p.can_gang_add():
                     result.append(AvailableAction.DECLARE_ADDED_GANG)
-                from subterfuge.engine.hand_eval import is_winning_hand
-                if is_winning_hand(p.hand, len(p.melds)):
+                if any(a.action_type.name == "HU" for a in self.game.get_valid_actions(seat)):
                     result.append(AvailableAction.HU)
 
         if self.game.phase == TurnPhase.CLAIM_WINDOW and seat != self.game.last_discard_player:

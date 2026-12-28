@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useHistory, useLocation } from 'react-router';
-import { socket, authSocket } from '../api';
+import { FeelTile } from "./game/FeelTile";
+import { socket, authSocket, claimDecision, declareSelfHu } from '../api';
 import { Scoreboard } from './game/Scoreboard';
 import { PerimeterWall } from './game/PerimeterWall';
 import { CenterDiscards } from './game/CenterDiscards';
@@ -145,9 +146,43 @@ export function GamePage() {
     prevLogLen.current = log.length;
   }, [state?.event_log?.length]);
 
+  const [feel, setFeel] = useState(false);
+  const [auto, setAuto] = useState(false);
+  const [revealed, setRevealed] = useState(null);
+  const log = state?.event_log || [];
+  const last = log[log.length - 1];
+  const drawn = state?.you.drawn_tile;
+  const drawing = drawn != null && last?.seat === state.you.seat &&
+    ['draw_front', 'draw_back'].includes(last.kind) && state.available_actions.includes('discard');
+  const ready = state?.you.ready;
+  const autoHu = ready && auto;
+  const hidden = drawing && feel && !autoHu && revealed !== log.length;
+  const pending = state?.pending_claim_window;
+  const win = pending ? pending.your_options.includes('hu') : state?.available_actions.includes('hu');
+  const sent = useRef(null);
+
+  useEffect(() => {
+    if (!drawing) setRevealed(null);
+    else if (!hidden) setRevealed(log.length);
+    if (!ready) setAuto(false);
+    if (!autoHu || !win) {
+      sent.current = null;
+    } else if (sent.current !== log.length) {
+      sent.current = log.length;
+      if (pending) claimDecision('hu');
+      else declareSelfHu();
+    }
+  }, [drawing, hidden, log.length, ready, autoHu, win, pending]);
+
   if (!state) {
     return <div id="game-page"><p>Connecting…</p></div>;
   }
+
+  // Keep the draw out of the hand, event log and action hints until release.
+  const visible = hidden ? {
+    ...state, available_actions: [], event_log: log.slice(0, -1),
+    you: { ...state.you, hand: state.you.hand.slice(0, -1), drawn_tile: null },
+  } : state;
 
   return (
     <div id="game-page">
@@ -177,12 +212,12 @@ export function GamePage() {
           </div>
           <div className="status-row">
             <span className="label">Actions:</span>
-            <span className="value">{(state.available_actions || []).join(', ') || '(none)'}</span>
+            <span className="value">{(visible.available_actions || []).join(', ') || '(none)'}</span>
           </div>
         </aside>
 
         <Scoreboard state={state} />
-        <EventLog state={state} />
+        <EventLog state={visible} />
       </div>
 
       {state.pending_claim_window?.is_robbing_kong_window && (
@@ -202,12 +237,20 @@ export function GamePage() {
       <PerimeterWall state={state} />
       <CenterDiscards state={state} />
 
-      <PlayerSection state={state} viewer="self" />
+      <PlayerSection state={visible} viewer="self" />
       {state.others.map((o) => (
         <PlayerSection key={o.seat} state={state} viewer={o.seat} other={o} />
       ))}
 
-      <ActionBar state={state} />
+      {hidden && <FeelTile key={log.length} tile={drawn} reveal={() => setRevealed(log.length)} />}
+      <ActionBar state={visible}>
+        {state.phase === 'PLAYING' && <>
+          <label><input type="checkbox" checked={feel} disabled={autoHu}
+            onChange={e => setFeel(e.target.checked)} /> Feel</label>
+          {ready && <label><input type="checkbox" checked={auto}
+            onChange={e => setAuto(e.target.checked)} /> Auto-Hu</label>}
+        </>}
+      </ActionBar>
 
       {dice && <DiceRoll dice={dice} />}
 

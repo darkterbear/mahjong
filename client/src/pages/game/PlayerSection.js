@@ -37,7 +37,9 @@ function SelfSection({ state }) {
         <span className="username">{state.you.username || 'You'}</span>
       </div>
       <div className="hand-row">
-        {hand.map((t, i) => tileImg(t, `h${i}`, () => onTileClick(t, i)))}
+        {hand.map((t, i) => t === state.you.forbidden_discard
+          ? tileImg(t, `h${i}`, undefined, 'blocked')
+          : tileImg(t, `h${i}`, () => onTileClick(t)))}
         {flowers.length > 0 && (
           <span className="flower-row">
             {flowers.map((f, i) => tileImg(f, `fl${i}`))}
