@@ -149,23 +149,42 @@
   position: absolute;
   z-index: 7;
   left: 50%;
-  bottom: max(12rem, 30%);
-  transform: translateX(-50%);
+  top: max(50vh - 90px, 125px);
+  transform: translate(-50%, -50%);
   display: grid;
   justify-items: center;
-  gap: 16px;
+  gap: clamp(7px, 1.6vh, 14px);
   user-select: none;
-  span {
-    padding: 6px 12px;
-    border-radius: 6px;
-    color: #eee;
-    background: rgba(0, 0, 0, .68);
-    font-size: 13px;
-    white-space: nowrap;
+  .drop-zone {
+    --accent: #78e6aa;
+    &.discard { --accent: #ff986d; }
+    width: min(268px, 86vw);
+    height: clamp(44px, 7.5vh, 62px);
+    margin: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    background: #10241f;
+    border: 2px dashed var(--accent);
+    border-radius: 12px;
+    color: white;
+    font: 600 16px sans-serif;
+    cursor: pointer;
+    box-shadow: 0 4px 14px #0004;
+    transition: background .12s, color .12s;
+    span { font: 24px sans-serif; color: var(--accent); }
+    &.active, &:hover, &:focus-visible {
+      background: var(--accent);
+      border-style: solid;
+      color: #10241f;
+      span { color: inherit; }
+    }
+    &:disabled { opacity: .6; }
   }
   canvas {
     display: block;
-    width: min(212px, 32vh, 60vw);
+    width: min(212px, 32vh, 60vw, max(80px, 75vh - 247px));
     height: auto;
     border-radius: 12% / 9.4%;
     background: radial-gradient(ellipse at top, #294762, #102439);

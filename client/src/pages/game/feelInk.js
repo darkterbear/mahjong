@@ -58,13 +58,16 @@ export function loadEdges(url) {
   return cache.get(url);
 }
 
+// At a quarter of the face width, the brush has half its peak strength.
+const HALF_STRENGTH_RADIUS = WIDTH / 4;
+
 // Distance to a whole stroke segment avoids gaps during fast swipes.
 export function brushStrength(x, y, from, to) {
   const dx = to.x - from.x, dy = to.y - from.y;
   const u = Math.min(1, Math.max(0,
     ((x - from.x)*dx + (y - from.y)*dy) / (dx*dx + dy*dy || 1)));
   const d2 = (x - from.x - u*dx)**2 + (y - from.y - u*dy)**2;
-  return Math.exp(-d2 / (2 * 19**2));
+  return Math.exp(-Math.LN2 * d2 / HALF_STRENGTH_RADIUS**2);
 }
 
 export function makeInk(canvas, inverted) {
